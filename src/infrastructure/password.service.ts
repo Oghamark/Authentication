@@ -12,6 +12,7 @@ import { JwtService } from '@nestjs/jwt';
 import { jwtConfig, type JwtConfig } from './config';
 import { UserEntity } from './database/entities/user.entity';
 import { RefreshTokenEntity } from './database/entities/refresh_token.entity';
+import { caseInsensitiveEqual } from './database/case-insensitive';
 
 @Injectable()
 export class PasswordService {
@@ -45,7 +46,8 @@ export class PasswordService {
       );
       if (
         payload.purpose !== 'password-recovery-request' ||
-        payload.email !== email
+        typeof payload.email !== 'string' ||
+        payload.email.toLowerCase() !== email.toLowerCase()
       ) {
         throw new Error('Invalid authorization');
       }
@@ -66,7 +68,7 @@ export class PasswordService {
   async createResetToken(email: string): Promise<string> {
     const user = await this.dataSource
       .getRepository(UserEntity)
-      .findOne({ where: { email } });
+      .findOne({ where: { email: caseInsensitiveEqual(email) } });
     const eligible = user?.provider === 'LOCAL' && user.password;
     return this.jwt.sign(
       {

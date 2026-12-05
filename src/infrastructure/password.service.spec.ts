@@ -3,6 +3,7 @@ import { compare, hash } from 'bcrypt';
 import { createHmac } from 'crypto';
 import { PasswordService } from './password.service';
 import { UserEntity } from './database/entities/user.entity';
+import { FindOperator } from 'typeorm';
 
 describe('PasswordService', () => {
   let user: UserEntity;
@@ -25,12 +26,20 @@ describe('PasswordService', () => {
     deleteRefreshTokens = jest.fn().mockResolvedValue({});
     const users = {
       findOne: jest.fn(
-        ({ where }: { where: { id?: string; email?: string } }) =>
-          Promise.resolve(
-            where.id === user.id || where.email === user.email
+        ({
+          where,
+        }: {
+          where: { id?: string; email?: FindOperator<string> };
+        }) => {
+          const email: unknown = where.email?.objectLiteralParameters?.value;
+          return Promise.resolve(
+            where.id === user.id ||
+              (typeof email === 'string' &&
+                email.toLowerCase() === user.email.toLowerCase())
               ? { ...user }
               : null,
-          ),
+          );
+        },
       ),
       save: jest.fn((updated: UserEntity) => {
         user = updated;
@@ -76,6 +85,13 @@ describe('PasswordService', () => {
     await expect(service.reset(other, 'another-password')).rejects.toThrow();
   });
 
+  it('creates reset links for an email supplied with different casing', async () => {
+    user.email = 'Reader@Example.Test';
+    const token = await service.createResetToken(user.email.toUpperCase());
+    await service.reset(token, 'new-password');
+    expect(await compare('new-password', user.password!)).toBe(true);
+  });
+
   it('invalidates reset links after a password change', async () => {
     const token = await service.createResetToken(user.email);
     await service.change(user.id, 'old-password', 'new-password');
@@ -115,6 +131,12 @@ describe('PasswordService', () => {
     );
     expect(() =>
       service.verifyRecoveryRequest(`Bearer ${token}`, user.email),
+    ).not.toThrow();
+    expect(() =>
+      service.verifyRecoveryRequest(
+        `Bearer ${token}`,
+        user.email.toUpperCase(),
+      ),
     ).not.toThrow();
     expect(() =>
       service.verifyRecoveryRequest(`Bearer ${token}`, 'other@example.test'),
