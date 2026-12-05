@@ -1,7 +1,56 @@
 import { TypeOrmUserRepository } from './user_repository';
-import { In } from 'typeorm';
+import { FindOperator, In } from 'typeorm';
 
 describe('TypeOrmUserRepository.search', () => {
+  it.each([
+    ['findByEmail', 'email', 'Reader@Example.test'],
+    ['findByName', 'name', 'Reader_Name%'],
+  ] as const)(
+    '%s uses exact case-insensitive equality and preserves the stored spelling',
+    async (method, field, value) => {
+      const stored = {
+        id: 'user-id',
+        email: 'Reader@Example.test',
+        name: 'Reader_Name%',
+        password: 'hashed-password',
+        provider: 'LOCAL',
+        role: 'USER',
+      };
+      const findOne = jest.fn(
+        ({ where }: { where: Record<string, FindOperator<string>> }) => {
+          const condition = where[field];
+          expect(condition.getSql?.(`user.${field}`)).toBe(
+            `LOWER(user.${field}) = LOWER(:value)`,
+          );
+          expect(condition.objectLiteralParameters).toEqual({
+            value: value.toUpperCase(),
+          });
+          return Promise.resolve(stored);
+        },
+      );
+      const repository = new TypeOrmUserRepository({ findOne } as never);
+
+      const result = await repository[method](value.toUpperCase());
+
+      expect(result.isSuccess()).toBe(true);
+      expect(result.value).toMatchObject({
+        email: stored.email,
+        name: stored.name,
+      });
+    },
+  );
+
+  it.each(['findByEmail', 'findByName'] as const)(
+    '%s still reports an unknown account as not found',
+    async (method) => {
+      const repository = new TypeOrmUserRepository({
+        findOne: jest.fn().mockResolvedValue(null),
+      } as never);
+
+      expect((await repository[method]('UNKNOWN')).isFailure()).toBe(true);
+    },
+  );
+
   it.each(['Alice', 'alice@example.com', 'alice@', 'a%_\\'])(
     'social search only matches literal names or an exact email: %s',
     async (query) => {

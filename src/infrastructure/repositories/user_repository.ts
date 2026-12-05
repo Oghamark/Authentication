@@ -8,6 +8,7 @@ import { UserMapper } from '../mappers/user.mapper';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Result } from 'src/core/result';
 import { UserNotFoundFailure } from 'src/domain/failures/user_failures';
+import { caseInsensitiveEqual } from '../database/case-insensitive';
 
 @Injectable()
 export class TypeOrmUserRepository implements IUserRepository {
@@ -97,7 +98,9 @@ export class TypeOrmUserRepository implements IUserRepository {
   }
 
   async findByEmail(email: string): Promise<Result<User>> {
-    const userEntity = await this._repository.findOne({ where: { email } });
+    const userEntity = await this._repository.findOne({
+      where: { email: caseInsensitiveEqual(email) },
+    });
 
     if (!userEntity) {
       return Result.fail(new UserNotFoundFailure());
@@ -108,7 +111,9 @@ export class TypeOrmUserRepository implements IUserRepository {
   }
 
   async findByName(name: string): Promise<Result<User>> {
-    const userEntity = await this._repository.findOne({ where: { name } });
+    const userEntity = await this._repository.findOne({
+      where: { name: caseInsensitiveEqual(name) },
+    });
 
     if (!userEntity) {
       return Result.fail(new UserNotFoundFailure());
